@@ -58,6 +58,14 @@ function resolveCam(spec, sceneName) {
     const o = sc.view.houses.get(spec.handle);
     if (o) return { x: o.sx, y: o.sy - 20, z: spec.z ?? 3.5 };
   }
+  if (spec.at === "foundation") {
+    const f = foundationAt(sc, spec.handle);
+    if (f) return { x: f.sx, y: f.sy - 10, z: spec.z ?? 5 };
+  }
+  if (spec.at === "symbol") {
+    const [sx, sy] = iso(SYMBOL_CELL[0], SYMBOL_CELL[1]);
+    return { x: sx, y: sy - 10, z: spec.z ?? 4.5 };
+  }
   if (spec.at === "group") {
     const hs = (spec.handles || []).map(h => sc.view.houses.get(h)).filter(Boolean);
     if (hs.length) {
@@ -127,6 +135,107 @@ function revealKey(o) {
   return null;
 }
 
+// ---- mystery props (Day 4): stones nobody laid beside a house, and the same mark under the shrine
+const SYMBOL_CELL = [-0.9, -0.9];   // plaza ground in front of the shrine
+
+/** The foundation sits on the ground just in front of a settler's house. */
+function foundationAt(sc, handle) {
+  const o = handle && sc.view.houses.get(handle);
+  if (!o) return null;
+  const [sx, sy] = iso(o.gx + 1.05, o.gy + 0.15);
+  return { sx, sy };
+}
+
+const riseOf = (shot, t, flag, start = 0.1, len = 0.35) =>
+  shot[flag] ? clamp01((t - shot.start - shot.dur * start) / (shot.dur * len)) : 1;
+
+/** Draw the carved mark as a flat iso ellipse rune at (x, y). */
+function runePath(x, y, r) {
+  const k = 0.5; // iso squash
+  ctx.beginPath();
+  ctx.ellipse(x, y, r, r * k, 0, 0, 6.283);
+  ctx.moveTo(x, y - r * k * 0.75); ctx.lineTo(x, y + r * k * 0.75);           // spine
+  ctx.moveTo(x - r * 0.55, y - r * k * 0.1); ctx.lineTo(x, y - r * k * 0.45); ctx.lineTo(x + r * 0.55, y - r * k * 0.1);
+  ctx.moveTo(x - r * 0.55, y + r * k * 0.35); ctx.lineTo(x, y); ctx.lineTo(x + r * 0.55, y + r * k * 0.35);
+}
+
+function drawFoundationBase(sc, shot, t) {
+  const f = foundationAt(sc, shot.foundation);
+  if (!f) return;
+  const p = easeOutBack(riseOf(shot, t, "foundationRise"));
+  if (p <= 0) return;
+  ctx.save();
+  ctx.translate(f.sx, f.sy); ctx.scale(p, p);
+  const hw = 22, hh = 11, h = 7;                                  // a low stone slab, one cell wide
+  ctx.fillStyle = "#8f897e";
+  ctx.beginPath(); ctx.moveTo(-hw, 0); ctx.lineTo(0, hh); ctx.lineTo(0, hh - h); ctx.lineTo(-hw, -h); ctx.fill();
+  ctx.fillStyle = "#77716a";
+  ctx.beginPath(); ctx.moveTo(hw, 0); ctx.lineTo(0, hh); ctx.lineTo(0, hh - h); ctx.lineTo(hw, -h); ctx.fill();
+  ctx.fillStyle = "#b9b4a8";
+  ctx.beginPath(); ctx.moveTo(0, -hh - h); ctx.lineTo(hw, -h); ctx.lineTo(0, hh - h); ctx.lineTo(-hw, -h); ctx.fill();
+  ctx.strokeStyle = "rgba(90,84,76,.7)"; ctx.lineWidth = 0.6;     // block joints
+  ctx.beginPath(); ctx.moveTo(-hw / 2, -hh / 2 - h); ctx.lineTo(hw / 2, hh / 2 - h);
+  ctx.moveTo(hw / 2, -hh / 2 - h); ctx.lineTo(-hw / 2, hh / 2 - h); ctx.stroke();
+  for (const [dx, dy] of [[-hw - 4, 2], [hw + 3, 3], [-4, hh + 3]]) {  // loose stones
+    ctx.fillStyle = "#9a958a"; ctx.beginPath(); ctx.ellipse(dx, dy, 2.6, 1.6, 0, 0, 6.283); ctx.fill();
+  }
+  ctx.strokeStyle = "#5c4a2e"; ctx.lineWidth = 1.1;               // the carved mark
+  runePath(0, -h, 11); ctx.stroke();
+  ctx.restore();
+}
+
+/** Glowing marks, drawn after the light so they shine at night. */
+function drawRuneGlow(sc, cam, shot, t) {
+  const marks = [];
+  const f = shot.foundation && foundationAt(sc, shot.foundation);
+  if (f) marks.push({ x: f.sx, y: f.sy - 7, r: 11, a: riseOf(shot, t, "foundationRise") });
+  if (shot.symbol) {
+    const [sx, sy] = iso(SYMBOL_CELL[0], SYMBOL_CELL[1]);
+    marks.push({ x: sx, y: sy, r: 14, a: riseOf(shot, t, "symbolRise", 0.3, 0.3) });
+  }
+  if (!marks.length) return;
+  const pulse = 0.75 + 0.25 * Math.sin(t * 3.2);
+  ctx.save();
+  ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
+  ctx.globalCompositeOperation = "lighter";
+  for (const m of marks) {
+    if (m.a <= 0) continue;
+    ctx.globalAlpha = m.a * pulse;
+    const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * 2.6);
+    g.addColorStop(0, "rgba(120,220,255,.55)"); g.addColorStop(1, "rgba(120,220,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(m.x - m.r * 2.6, m.y - m.r * 2.6, m.r * 5.2, m.r * 5.2);
+    ctx.globalCompositeOperation = "source-over";   // a saturated core reads on bright daytime ground too
+    ctx.strokeStyle = "#1fb8ff"; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.shadowColor = "rgba(60,200,255,1)"; ctx.shadowBlur = 10;
+    runePath(m.x, m.y, m.r); ctx.stroke();
+    ctx.strokeStyle = "#e8fbff"; ctx.lineWidth = 0.9; ctx.shadowBlur = 0;
+    runePath(m.x, m.y, m.r); ctx.stroke();
+    ctx.globalCompositeOperation = "lighter";
+  }
+  ctx.restore();
+}
+
+/** An Instagram-style follow button that pulses near the bottom. */
+function drawFollow(shot, t) {
+  if (!shot.follow) return;
+  const a = fade(shot, t, 0.4, 0.3);
+  const pop = easeOutBack(clamp01((t - shot.start - 0.3) / 0.5)) * (1 + 0.04 * Math.sin(t * 6));
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = a;
+  ctx.font = `900 50px "Nunito", system-ui, sans-serif`;
+  const w = ctx.measureText(shot.follow).width + 120, h = 104, y = H * 0.74;
+  ctx.translate(W / 2, y); ctx.scale(pop, pop);
+  ctx.fillStyle = "#0095f6";
+  ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6;
+  ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 26); ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(shot.follow, 0, 3);
+  ctx.restore();
+}
+
 function mistData(sc, shot, t) {
   if (!shot.creep) return sc.data;
   const k = easeInOut(clamp01((t - shot.start) / shot.dur));
@@ -138,6 +247,7 @@ function drawIsland(sc, cam, t, shot) {
   paintSea(ctx, W, H);
   ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
   ctx.drawImage(sc.view.terrain, -sc.view.halfW, -sc.view.halfH, sc.view.halfW * 2, sc.view.halfH * 2);
+  if (shot.foundation) drawFoundationBase(sc, shot, t);
   for (const o of sc.view.objects) {
     if (!inView(cam, o)) continue;
     const key = revealKey(o), at = key && sc.hidden.has(key) ? reveal.get(key) : undefined;
@@ -280,6 +390,7 @@ function drawLight(sc, cam, shot, t) {
   ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
   for (const o of sc.view.objects) {
     if (o.kind === "lantern" && o.lit && inView(cam, o)) drawGlow(ctx, o.sx, o.sy, 40);
+    if (o.kind === "landmark" && o.type === "bonfire" && inView(cam, o)) drawGlow(ctx, o.sx, o.sy, 70);
   }
   ctx.restore();
 }
@@ -350,11 +461,13 @@ function render(t) {
   const cam = lerpCam(shot.from, shot.to, easeInOut(clamp01((t - shot.start) / shot.dur)));
   drawIsland(sc, cam, t, shot);
   drawLight(sc, cam, shot, t);
+  drawRuneGlow(sc, cam, shot, t);
   drawEyes(sc, cam, shot, t);
   drawTags(sc, cam, shot, t);
   drawHeadline(shot, t);
   drawCard(shot, t);
   drawVote(shot, t);
+  drawFollow(shot, t);
   drawLabel(shot, t);
   drawTitleCard(shot, t);
   drawSubtitle(shot, t);
@@ -404,7 +517,8 @@ async function init(plan) {
     const need = [s.from, s.to].filter(Boolean);
     if (need.some(c => c.at === "wish") && !wishTargets[s.scene]) missing.push(`shot ${i + 1}: no wish building to show`);
     if (need.some(c => c.at === "lantern") && !lanternTarget) missing.push(`shot ${i + 1}: no lit lantern`);
-    const handles = [...need.flatMap(c => c.handle ? [c.handle] : c.handles || []), ...(s.tag ? [s.tag] : []), ...(s.handles || [])];
+    const handles = [...need.flatMap(c => c.handle ? [c.handle] : c.handles || []), ...(s.tag ? [s.tag] : []),
+      ...(s.handles || []), ...(s.foundation ? [s.foundation] : [])];
     for (const h of handles) if (!sc.view.houses.has(h)) missing.push(`shot ${i + 1}: @${h} has no house`);
   }
   if (missing.length) throw new Error("story can't be filmed: " + missing.join("; "));

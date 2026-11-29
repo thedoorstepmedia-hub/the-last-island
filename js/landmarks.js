@@ -143,6 +143,43 @@ export function drawBakery(ctx, bx, by) {
   ctx.beginPath(); ctx.ellipse(bx + sx + 5, by + sy, 5, 3, -0.3, 0, 6.283); ctx.fill();
 }
 
+/** Bonfire kitchen: stone fire ring, a pot on a tripod, log benches. */
+export function drawBonfire(ctx, bx, by) {
+  poly(ctx, bx, by, [P(-0.5, -0.5), P(0.5, -0.5), P(0.5, 0.5), P(-0.5, 0.5)], "#b89a72");
+  box(ctx, bx + P(-0.36, 0.02)[0], by + P(-0.36, 0.02)[1], 0.1, 0.42, 4, WOOD);   // log benches
+  box(ctx, bx + P(0.02, 0.36)[0], by + P(0.02, 0.36)[1], 0.42, 0.1, 4, WOOD);
+  const [kx, ky] = P(0.32, -0.3);                                                   // prep table
+  box(ctx, bx + kx, by + ky, 0.26, 0.18, 7, ["#c99a66", "#a8794f", "#8a6240"]);
+  ctx.fillStyle = "#d9534f"; ctx.beginPath(); ctx.ellipse(bx + kx - 2, by + ky - 8, 2, 1.3, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = "#7fb069"; ctx.beginPath(); ctx.ellipse(bx + kx + 2, by + ky - 8, 2, 1.3, 0, 0, 6.283); ctx.fill();
+  for (let i = 0; i < 10; i++) {                                                   // stone ring
+    const a = (i / 10) * 6.283, [x, y] = P(Math.cos(a) * 0.2, Math.sin(a) * 0.2);
+    ctx.fillStyle = i % 2 ? "#9a958a" : "#7f7a70";
+    ctx.beginPath(); ctx.ellipse(bx + x, by + y - 1, 3, 2.2, 0, 0, 6.283); ctx.fill();
+  }
+  ctx.strokeStyle = "#5a3d28"; ctx.lineWidth = 2.6; ctx.lineCap = "round";        // logs
+  for (const [a, b] of [[P(-0.12, -0.08), P(0.12, 0.08)], [P(0.12, -0.08), P(-0.12, 0.08)]]) {
+    ctx.beginPath(); ctx.moveTo(bx + a[0], by + a[1] - 2); ctx.lineTo(bx + b[0], by + b[1] - 2); ctx.stroke();
+  }
+  const flame = (h, w, color) => {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(bx - w, by - 2);
+    ctx.bezierCurveTo(bx - w, by - h * 0.55, bx - 1, by - h * 0.7, bx, by - h);
+    ctx.bezierCurveTo(bx + 1, by - h * 0.7, bx + w, by - h * 0.55, bx + w, by - 2);
+    ctx.closePath(); ctx.fill();
+  };
+  flame(17, 6, "#ff7a1a"); flame(12, 4, "#ffb23a"); flame(7, 2.4, "#fff0a8");
+  ctx.strokeStyle = "#3f2c1f"; ctx.lineWidth = 1.4;                                 // tripod + pot
+  for (const [dx, dy] of [[-0.24, -0.06], [0.24, -0.06], [0, 0.24]]) {
+    const [x, y] = P(dx, dy);
+    ctx.beginPath(); ctx.moveTo(bx + x, by + y); ctx.lineTo(bx, by - 27); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(bx, by - 27); ctx.lineTo(bx, by - 22); ctx.stroke();
+  ctx.fillStyle = "#2f2a26"; ctx.beginPath(); ctx.ellipse(bx, by - 19, 5, 3.6, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = "#4a433d"; ctx.beginPath(); ctx.ellipse(bx, by - 21.5, 5, 1.6, 0, 0, 6.283); ctx.fill();
+  steam(ctx, bx, by - 23, 2);
+}
+
 /** Empty wish lot: a little signpost waiting for the comments to decide. */
 export function drawWishSign(ctx, bx, by) {
   ctx.fillStyle = "#6b4a30";
@@ -165,6 +202,7 @@ export const LANDMARK_SPRITES = {
   watchtower: drawWatchtower,
   pagoda: drawPagoda,
   bakery: drawBakery,
+  bonfire: drawBonfire,
 };
 
 /** Names used in the video voiceover and captions. */
@@ -176,4 +214,5 @@ export const LANDMARK_NAMES = {
   watchtower: "a watchtower",
   pagoda: "a pagoda",
   bakery: "a bakery",
+  bonfire: "a bonfire kitchen",
 };
