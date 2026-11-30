@@ -3,6 +3,8 @@
 import { iso, ISO_K, TW, TH, CLAN_COLORS, cellHash, noise, shoreAt, isRoad, isCourtyard, isWishLot, strHash } from "./geo.js";
 import { HOUSES, drawSakura, drawPine, drawLantern, drawGlow, drawShrine, drawTorii } from "./sprites.js";
 import { LANDMARK_SPRITES, drawWishSign } from "./landmarks.js";
+import { CITY_HOUSES, drawStreetlamp, STREETLAMP_GLOW_LIFT, drawOak, drawRock, drawCityHall, drawFlagpole,
+  drawFountain, drawFerry } from "./city.js";
 
 const LANDMARK_SCALE = 2; // wish buildings fill their whole 3x3 lot
 
@@ -10,7 +12,7 @@ const GRASS = ["#8fbd70", "#97c277", "#a0c87f", "#a9cd86"];
 const WILD = ["#7aa564", "#80aa68", "#86af6d"];
 const MAX_CACHE_PX = 4096;
 
-const PLAZA = [
+const ISLAND_PLAZA = [
   { kind: "shrine", x: -2.5, y: -2.5 },
   { kind: "sakura", x: -4.5, y: 2.5, s: 1.5 },
   { kind: "sakura", x: 2.5, y: -4.5, s: 1.5 },
@@ -19,20 +21,59 @@ const PLAZA = [
   { kind: "torii", x: 4.6, y: 4.6 },
 ];
 
+const CITY_PLAZA = [
+  { kind: "cityhall", x: -2.5, y: -2.5 },   // same spot as the shrine, so story props line up
+  { kind: "oak", x: -4.5, y: 2.5, s: 1.4 },
+  { kind: "oak", x: 2.5, y: -4.5, s: 1.4 },
+  { kind: "lantern", x: 3, y: 5, lit: true },
+  { kind: "lantern", x: 5, y: 3, lit: true },
+  { kind: "fountain", x: 2.2, y: 2.2 },
+  { kind: "flagpole", x: 4.6, y: 4.6 },
+];
+
+/** Per-world look. "island" = The Last Island (IG), "city" = Lamplight City (youtube). */
+export const THEMES = {
+  island: {
+    houses: HOUSES, plaza: ISLAND_PLAZA, grass: GRASS, wild: WILD,
+    plazaTile: ["#d9d2c3", "#d2cab9"], road: "#d8c08f", lot: ["#dcc79c", "#d6c093"], garden: "#b5d58e",
+    shallows: "#86cdcc", beach: "#ecd9a6", treeOdds: { inside: 0.16, outside: 0.5 },
+    tree: (x, y, garden, inside) => (cellHash(x, y, 6) < (garden ? 0.7 : inside ? 0.45 : 0.15) ? "sakura" : "pine"),
+  },
+  city: {
+    houses: CITY_HOUSES, plaza: CITY_PLAZA, grass: ["#a9a7a0", "#b1afa8", "#a3a19a", "#aeaca4"],
+    wild: ["#5f6b62", "#66725f", "#6b7566"],
+    plazaTile: ["#cfc9bb", "#c5bfb0"], road: "#55585e", lot: ["#a8977c", "#9f8f75"], garden: "#7fae6a",
+    shallows: "#4f8496", beach: "#8f8c85", treeOdds: { inside: 0.04, outside: 0.3 },
+    tree: (x, y, garden, inside) => (garden || inside || cellHash(x, y, 6) < 0.35 ? "oak" : "rock"),
+  },
+};
+let theme = THEMES.island; // set by buildScene; one world per page
+const themeOf = data => THEMES[data.theme] || THEMES.island;
+
 function landColor(x, y, r, mist, data) {
-  if (r <= data.plaza_radius) return (x + y) % 2 ? "#d9d2c3" : "#d2cab9";
-  if (r <= mist + 1 && isRoad(x, y, data.block)) return "#d8c08f";
-  if (r <= mist && isWishLot(x, y, data.block, data.plaza_radius)) return (x + y) % 2 ? "#dcc79c" : "#d6c093";
-  if (r <= mist && isCourtyard(x, y, data.block)) return "#b5d58e";
+  const T = theme;
+  if (r <= data.plaza_radius) return T.plazaTile[(x + y) % 2 ? 0 : 1];
+  if (r <= mist + 1 && isRoad(x, y, data.block)) return T.road;
+  if (r <= mist && isWishLot(x, y, data.block, data.plaza_radius)) return T.lot[(x + y) % 2 ? 0 : 1];
+  if (r <= mist && isCourtyard(x, y, data.block)) return T.garden;
   const n = noise(x / 6, y / 6, 3);
-  return r <= mist ? GRASS[Math.min(3, Math.floor(n * 4))] : WILD[Math.min(2, Math.floor(n * 3))];
+  return r <= mist ? T.grass[Math.min(3, Math.floor(n * 4))] : T.wild[Math.min(2, Math.floor(n * 3))];
+}
+
+/** City only: a wooden ferry pier running out to sea along +x (towards the bottom right of the screen). */
+function pierShore(data) { return shoreAt(0, data.island_radius); }
+function isPier(x, y, data) {
+  if (theme !== THEMES.city || (y !== 0 && y !== 1)) return false;
+  const s = pierShore(data);
+  return x > s - 2 && x <= s + 6;
 }
 
 function cellColor(x, y, data) {
   const r = Math.hypot(x, y), shore = shoreAt(Math.atan2(y, x), data.island_radius);
+  if (isPier(x, y, data)) return (x % 2) ? "#8a6a48" : "#7d5f40";
   if (r > shore + 3) return null;
-  if (r > shore) return "#86cdcc";
-  if (r > shore - 1.5) return "#ecd9a6";
+  if (r > shore) return theme.shallows;
+  if (r > shore - 1.5) return theme.beach;
   return landColor(x, y, r, data.mist_radius, data);
 }
 
@@ -45,6 +86,10 @@ function diamond(ctx, x, y, color) {
   ctx.fillStyle = color; ctx.strokeStyle = color;
   ctx.fill(); ctx.stroke(); // stroke hides hairline seams between cells
 }
+
+/** Cells just in front of a home or building stay clear, so trees never hide it. */
+const IN_FRONT = [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2], [2, 2]];
+const hidesBuilding = (x, y, occupied) => IN_FRONT.some(([dx, dy]) => occupied.has((x - dx) + "," + (y - dy)));
 
 function scatter(data, occupied, extent) {
   const objects = [], lanternSpots = [];
@@ -65,8 +110,9 @@ function scatter(data, occupied, extent) {
       }
       const h = cellHash(x, y, 5);
       const garden = inside && isCourtyard(x, y, data.block);
-      if (garden || h < (inside ? 0.16 : 0.5)) {
-        const kind = cellHash(x, y, 6) < (garden ? 0.7 : inside ? 0.45 : 0.15) ? "sakura" : "pine";
+      if (isPier(x, y, data) || (inside && hidesBuilding(x, y, occupied))) continue;
+      if (garden || h < (inside ? theme.treeOdds.inside : theme.treeOdds.outside)) {
+        const kind = theme.tree(x, y, garden, inside);
         objects.push({ kind, x: x + (h - 0.25) * 0.6, y, s: 0.8 + cellHash(x, y, 7) * 0.4 });
       }
     }
@@ -78,10 +124,22 @@ function scatter(data, occupied, extent) {
 
 export function drawObject(ctx, o, bx, by) {
   switch (o.kind) {
-    case "house": return HOUSES[o.tier](ctx, bx, by, CLAN_COLORS[o.clan]);
+    case "house": return theme.houses[o.tier](ctx, bx, by, CLAN_COLORS[o.clan]);
     case "sakura": return drawSakura(ctx, bx, by, o.s);
     case "pine": return drawPine(ctx, bx, by, o.s);
-    case "lantern": if (o.lit) drawGlow(ctx, bx, by); return drawLantern(ctx, bx, by, o.lit);
+    case "lantern":
+      if (theme === THEMES.city) {
+        if (o.lit) drawGlow(ctx, bx, by - STREETLAMP_GLOW_LIFT);
+        return drawStreetlamp(ctx, bx, by, o.lit);
+      }
+      if (o.lit) drawGlow(ctx, bx, by);
+      return drawLantern(ctx, bx, by, o.lit);
+    case "oak": return drawOak(ctx, bx, by, o.s);
+    case "rock": return drawRock(ctx, bx, by, o.s);
+    case "cityhall": return drawCityHall(ctx, bx, by);
+    case "flagpole": return drawFlagpole(ctx, bx, by);
+    case "fountain": return drawFountain(ctx, bx, by);
+    case "ferry": return drawFerry(ctx, bx, by);
     case "shrine": return drawShrine(ctx, bx, by);
     case "torii": return drawTorii(ctx, bx, by);
     case "sign": return drawWishSign(ctx, bx, by);
@@ -105,6 +163,7 @@ export function drawObject(ctx, o, bx, by) {
  *   (the video's "before" scene passes the cells of houses that will rise later)
  */
 export function buildScene(data, opts = {}) {
+  theme = themeOf(data);
   const landmarks = data.landmarks || [];
   const occupied = new Set([
     ...data.residents.map(([, gx, gy]) => gx + "," + gy),
@@ -120,9 +179,14 @@ export function buildScene(data, opts = {}) {
 
   const extent = Math.ceil(data.island_radius + 7);
   let plazaLanterns = 0;
-  const plaza = PLAZA.map(o => (o.kind === "lantern" ? { ...o, lit: plazaLanterns++ < (opts.plazaLit ?? 2) } : o));
-  const objects = [...houseObjects, ...landmarkObjects, ...plaza, ...scatter(data, occupied, extent)]
-    .map(o => { const [sx, sy] = iso(o.x, o.y); return { ...o, sx, sy, depth: o.x + o.y }; })
+  const plaza = theme.plaza.map(o => (o.kind === "lantern" ? { ...o, lit: plazaLanterns++ < (opts.plazaLit ?? 2) } : o));
+  const extras = theme === THEMES.city ? [{ kind: "ferry", x: pierShore(data) + 4.5, y: 2.6 }] : [];
+  const glowLift = theme === THEMES.city ? STREETLAMP_GLOW_LIFT : 0;
+  const objects = [...houseObjects, ...landmarkObjects, ...plaza, ...extras, ...scatter(data, occupied, extent)]
+    .map(o => {
+      const [sx, sy] = iso(o.x, o.y);
+      return { ...o, sx, sy, depth: o.x + o.y, ...(o.kind === "lantern" ? { glowLift } : {}) };
+    })
     .sort((a, b) => a.depth - b.depth);
 
   const halfW = extent * ISO_K + 40, halfH = extent * ISO_K / 2 + 70;

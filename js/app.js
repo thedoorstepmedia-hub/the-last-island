@@ -69,7 +69,7 @@ function flyTo(house, z = 2.4) {
 }
 
 // ------------------------------------------------------------------ drawing
-const drawSea = () => paintSea(ctx, vw, vh);
+const drawSea = () => paintSea(ctx, vw, vh, data && data.theme);
 const drawMist = t => paintMist(ctx, data, t, (vw + vh) / cam.z);
 
 /** Iso-space rectangle on screen, padded by `pad` screen px (computed once per frame). */

@@ -13,7 +13,7 @@ export function poly(ctx, bx, by, pts, fill, stroke) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.6; ctx.stroke(); }
 }
 
-/** Box of w×d cells and h px tall; colours = [top, left face, right face]. */
+/** Box of w×d cells and h px tall, its base raised by lift px (positive = up); colours = [top, left face, right face]. */
 export function box(ctx, bx, by, w, d, h, [top, left, right], lift = 0) {
   const A = P(-w / 2, -d / 2, lift), B = P(w / 2, -d / 2, lift), C = P(w / 2, d / 2, lift), D = P(-w / 2, d / 2, lift);
   const up = ([x, y]) => [x, y - h];
@@ -59,7 +59,7 @@ export function drawHut(ctx, bx, by, clan) {
 
 export function drawTownhouse(ctx, bx, by, clan) {
   box(ctx, bx, by, 0.78, 0.74, 15, ["#6b4a35", "#6e4c37", "#56392a"]);
-  box(ctx, bx, by, 0.79, 0.75, 4, ["#efe6d6", "#e8dcc6", "#cfc1a8"], -11);
+  box(ctx, bx, by, 0.79, 0.75, 4, ["#efe6d6", "#e8dcc6", "#cfc1a8"], 11);
   poly(ctx, bx, by, [P(-0.05, 0.37), P(0.3, 0.37), P(0.3, 0.37, 9), P(-0.05, 0.37, 9)], clan);
   hipRoof(ctx, bx, by, 0.78, 0.74, 15, 10, 0.13, ["#3e4752", "#5d6a78", "#4f5a66"], 0.3);
 }
@@ -70,7 +70,7 @@ export function drawManor(ctx, bx, by, clan) {
     poly(ctx, bx, by, [P(t - 0.02, 0.43), P(t + 0.02, 0.43), P(t + 0.02, 0.43, 13), P(t - 0.02, 0.43, 13)], "#4a3226");
   }
   hipRoof(ctx, bx, by, 0.9, 0.86, 13, 8, 0.14, ["#26313d", "#3d5166", "#33455a"], 0.2);
-  box(ctx, bx, by, 0.5, 0.46, 7, ["#efe6d6", "#ece2cf", "#d4c7ae"], -21);
+  box(ctx, bx, by, 0.5, 0.46, 7, ["#efe6d6", "#ece2cf", "#d4c7ae"], 21);
   hipRoof(ctx, bx, by, 0.5, 0.46, 28, 9, 0.12, ["#26313d", "#3d5166", "#33455a"], 0.3);
   flag(ctx, bx, by, clan, 34);
 }

@@ -48,8 +48,10 @@ export function validateData(raw) {
     .reduce((m, r) => Math.max(m, Math.hypot(r[1], r[2])), 0);
   const mist = Math.max(num(raw.mist_radius, 0), furthest + 1, 10);
 
+  const theme = raw.theme === "city" ? "city" : "island";
   return {
-    name: str(raw.name) || "The Last Island",
+    theme,
+    name: str(raw.name) || (theme === "city" ? "Lamplight City" : "The Last Island"),
     day: Math.max(1, Math.round(num(raw.day, 1))),
     settlers: residents.length,
     goal_title: str(raw.goal_title),

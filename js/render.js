@@ -2,9 +2,13 @@
 import { ISO_K } from "./geo.js";
 
 /** Sea gradient behind the island, in screen px. */
-export function paintSea(ctx, vw, vh) {
+const SEAS = { island: ["#9fd3d6", "#5fa9bd"], city: ["#6f9aaa", "#2f5d72"] };
+
+/** @param {string} [theme] "island" | "city" */
+export function paintSea(ctx, vw, vh, theme = "island") {
+  const [top, low] = SEAS[theme] || SEAS.island;
   const g = ctx.createLinearGradient(0, 0, 0, vh);
-  g.addColorStop(0, "#9fd3d6"); g.addColorStop(1, "#5fa9bd");
+  g.addColorStop(0, top); g.addColorStop(1, low);
   ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
 }
 

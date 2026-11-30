@@ -152,7 +152,7 @@ function drawArrivalsOnTop(cam, shot, t) {
 
 function drawWorld(cam, t, useCache, shot) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  paintSea(ctx, W, H);
+  paintSea(ctx, W, H, data.theme);
   setCamera(cam);
   const sc = useCache === "before" ? before : after;
   if (useCache) {

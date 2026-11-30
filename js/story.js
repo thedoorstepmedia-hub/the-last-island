@@ -51,7 +51,9 @@ function fitZ(sceneData) {
 
 function resolveCam(spec, sceneName) {
   const sc = scenes[sceneName] || scenes.real;
-  if (spec.at === "lantern" && lanternTarget) return { x: lanternTarget.sx, y: lanternTarget.sy - 14, z: spec.z ?? 3.5 };
+  if (spec.at === "lantern" && lanternTarget) {
+    return { x: lanternTarget.sx, y: lanternTarget.sy - 14 - (lanternTarget.glowLift || 0), z: spec.z ?? 3.5 };
+  }
   const wish = wishTargets[sceneName];
   if (spec.at === "wish" && wish) return { x: wish.sx, y: wish.sy - 45, z: spec.z ?? 3 };
   if (spec.at === "house") {
@@ -61,6 +63,19 @@ function resolveCam(spec, sceneName) {
   if (spec.at === "foundation") {
     const f = foundationAt(sc, spec.handle);
     if (f) return { x: f.sx, y: f.sy - 10, z: spec.z ?? 5 };
+  }
+  if (spec.at === "clock") {          // City Hall's clock tower (city theme)
+    const [sx, sy] = iso(-2.5, -3.05);
+    return { x: sx, y: sy - 62, z: spec.z ?? 4 };
+  }
+  if (spec.at === "sea") {            // out past the far shore, where the horizon is
+    const k = (sc.data.island_radius + (spec.out ?? 6)) / Math.SQRT2;
+    const [sx, sy] = iso(-k, -k);
+    return { x: sx, y: sy, z: spec.z ?? fitZ(sc.data) * (spec.fit ?? 1.2) };
+  }
+  if (spec.at === "landmark") {       // any building, by kind
+    const o = sc.view.landmarkList.find(l => l.type === spec.kind);
+    if (o) return { x: o.sx, y: o.sy - 14, z: spec.z ?? 5 };
   }
   if (spec.at === "symbol") {
     const [sx, sy] = iso(SYMBOL_CELL[0], SYMBOL_CELL[1]);
@@ -184,6 +199,23 @@ function drawFoundationBase(sc, shot, t) {
   ctx.restore();
 }
 
+const CRUMBS = 46;
+
+/** Bread crumbs on the ground from a building (shot.crumbs = its kind) to the mark; crumbsRise lays them one by one. */
+function drawCrumbs(sc, shot, t) {
+  const o = sc.view.landmarkList.find(l => l.type === shot.crumbs);
+  if (!o) return;
+  const [ex, ey] = SYMBOL_CELL, sx = o.gx + 0.9, sy = o.gy - 0.2;   // starts by the door
+  const shown = CRUMBS * riseOf(shot, t, "crumbsRise", 0.05, 0.75);
+  for (let i = 0; i < CRUMBS && i < shown; i++) {
+    const k = i / (CRUMBS - 1), bend = Math.sin(k * Math.PI * 2.5) * 0.45 * Math.sin(k * Math.PI);
+    const [x, y] = iso(lerp(sx, ex, k) + bend + Math.sin(i * 12.9) * 0.1, lerp(sy, ey, k) - bend + Math.sin(i * 7.7) * 0.1);
+    const r = 1.1 + 0.8 * Math.abs(Math.sin(i * 5.3));
+    ctx.fillStyle = "rgba(60,35,15,.5)"; ctx.beginPath(); ctx.ellipse(x + 0.4, y + 0.6, r * 1.2, r * 0.75, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = i % 3 ? "#e8b566" : "#fbe3b0"; ctx.beginPath(); ctx.ellipse(x, y, r * 1.15, r * 0.8, i, 0, 6.283); ctx.fill();
+  }
+}
+
 /** Glowing marks, drawn after the light so they shine at night. */
 function drawRuneGlow(sc, cam, shot, t) {
   const marks = [];
@@ -216,7 +248,35 @@ function drawRuneGlow(sc, cam, shot, t) {
   ctx.restore();
 }
 
-/** An Instagram-style follow button that pulses near the bottom. */
+/** A dying lamp: mostly on, with quick stutters. */
+function flickerAt(t) {
+  const s = Math.sin(t * 23) + Math.sin(t * 37.3) + Math.sin(t * 7.1);
+  return s > 1.4 ? 0.15 : s > 0.9 ? 0.55 : 1;
+}
+
+/**
+ * Level-1 hint (PLAN.md 13.2): a faint row of lights on the horizon for a moment in the middle of the shot.
+ * Never narrated. hintColor: the other world's colour ("#ff9a80" warm red for the island seen from the city).
+ */
+function drawHint(shot, t) {
+  if (shot.hint !== "horizon") return;
+  const mid = shot.start + shot.dur * 0.5, half = Math.min(0.6, shot.dur * 0.2);
+  const a = clamp01(1 - Math.abs(t - mid) / half) * 0.85;
+  if (a <= 0) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = shot.hintColor || "#ffd27a";
+  ctx.shadowColor = shot.hintColor || "#ffd27a"; ctx.shadowBlur = 9;
+  const y = H * 0.215;
+  for (let i = 0; i < 7; i++) {
+    const x = W * 0.36 + i * 34 + (i % 3) * 6, r = i % 2 ? 2.4 : 3.1;
+    ctx.beginPath(); ctx.arc(x, y + (i % 2) * 2, r, 0, 6.283); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** A follow button that pulses near the bottom: Instagram blue on the island, a red Subscribe in the city. */
 function drawFollow(shot, t) {
   if (!shot.follow) return;
   const a = fade(shot, t, 0.4, 0.3);
@@ -227,7 +287,7 @@ function drawFollow(shot, t) {
   ctx.font = `900 50px "Nunito", system-ui, sans-serif`;
   const w = ctx.measureText(shot.follow).width + 120, h = 104, y = H * 0.74;
   ctx.translate(W / 2, y); ctx.scale(pop, pop);
-  ctx.fillStyle = "#0095f6";
+  ctx.fillStyle = scenes.real && scenes.real.data.theme === "city" ? "#cc0000" : "#0095f6";
   ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6;
   ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 26); ctx.fill();
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
@@ -244,10 +304,11 @@ function mistData(sc, shot, t) {
 
 function drawIsland(sc, cam, t, shot) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  paintSea(ctx, W, H);
+  paintSea(ctx, W, H, sc.data.theme);
   ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
   ctx.drawImage(sc.view.terrain, -sc.view.halfW, -sc.view.halfH, sc.view.halfW * 2, sc.view.halfH * 2);
   if (shot.foundation) drawFoundationBase(sc, shot, t);
+  if (shot.crumbs) drawCrumbs(sc, shot, t);
   for (const o of sc.view.objects) {
     if (!inView(cam, o)) continue;
     const key = revealKey(o), at = key && sc.hidden.has(key) ? reveal.get(key) : undefined;
@@ -389,8 +450,13 @@ function drawLight(sc, cam, shot, t) {
   ctx.globalAlpha = glow;
   ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
   for (const o of sc.view.objects) {
-    if (o.kind === "lantern" && o.lit && inView(cam, o)) drawGlow(ctx, o.sx, o.sy, 40);
+    if (o.kind === "lantern" && o.lit && inView(cam, o)) {
+      ctx.globalAlpha = glow * (shot.flicker && o === lanternTarget ? flickerAt(t) : 1);
+      drawGlow(ctx, o.sx, o.sy - (o.glowLift || 0), o.glowLift ? 24 : 40);
+      ctx.globalAlpha = glow;
+    }
     if (o.kind === "landmark" && o.type === "bonfire" && inView(cam, o)) drawGlow(ctx, o.sx, o.sy, 70);
+    if (o.kind === "cityhall" && inView(cam, o)) drawGlow(ctx, o.sx - 1.6, o.sy - 45, 22); // lit clock face
   }
   ctx.restore();
 }
@@ -461,6 +527,7 @@ function render(t) {
   const cam = lerpCam(shot.from, shot.to, easeInOut(clamp01((t - shot.start) / shot.dur)));
   drawIsland(sc, cam, t, shot);
   drawLight(sc, cam, shot, t);
+  drawHint(shot, t);
   drawRuneGlow(sc, cam, shot, t);
   drawEyes(sc, cam, shot, t);
   drawTags(sc, cam, shot, t);
@@ -516,6 +583,9 @@ async function init(plan) {
     const sc = scenes[s.scene] || scenes.real;
     const need = [s.from, s.to].filter(Boolean);
     if (need.some(c => c.at === "wish") && !wishTargets[s.scene]) missing.push(`shot ${i + 1}: no wish building to show`);
+    for (const kind of [...need.filter(c => c.at === "landmark").map(c => c.kind), ...(s.crumbs ? [s.crumbs] : [])]) {
+      if (!sc.view.landmarkList.some(l => l.type === kind)) missing.push(`shot ${i + 1}: no ${kind} to show`);
+    }
     if (need.some(c => c.at === "lantern") && !lanternTarget) missing.push(`shot ${i + 1}: no lit lantern`);
     const handles = [...need.flatMap(c => c.handle ? [c.handle] : c.handles || []), ...(s.tag ? [s.tag] : []),
       ...(s.handles || []), ...(s.foundation ? [s.foundation] : [])];
