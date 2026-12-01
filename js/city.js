@@ -289,6 +289,53 @@ export function drawTrolleyStop(ctx, bx, by) {
   ctx.fillStyle = IRON; ctx.fillRect(bx + sx - 5, by + sy - 10, 1, 10); ctx.fillRect(bx + sx + 4, by + sy - 10, 1, 10);
 }
 
+/** Points of a circle lying on the left (y = +d/2) or right (x = +w/2) face of a box, so the dial follows the wall. */
+function dialPoint(side, half, z, r, rz, angle) {
+  const a = Math.sin(angle) * r, up = z + Math.cos(angle) * rz;
+  return side === "left" ? P(a, half, up) : P(half, -a, up);
+}
+
+function clockDial(ctx, bx, by, side, half, z, hour) {
+  const r = 0.22, rz = 5.6;
+  const ring = k => Array.from({ length: 32 }, (_, i) => dialPoint(side, half, z, r * k, rz * k, (i / 32) * 6.2832));
+  poly(ctx, bx, by, ring(1.16), IRON);
+  poly(ctx, bx, by, ring(1), side === "left" ? "#fff4d6" : "#efe0b8");
+  ctx.strokeStyle = IRON; ctx.lineCap = "round";
+  const hand = (from, to, angle, width) => {
+    const [x1, y1] = dialPoint(side, half, z, r * from, rz * from, angle);
+    const [x2, y2] = dialPoint(side, half, z, r * to, rz * to, angle);
+    ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(bx + x1, by + y1); ctx.lineTo(bx + x2, by + y2); ctx.stroke();
+  };
+  for (let i = 0; i < 12; i++) hand(0.8, 0.93, (i / 12) * 6.2832, i % 3 ? 0.35 : 0.7);
+  ctx.strokeStyle = "#a3201b";
+  hand(0, 0.55, (hour / 12) * 6.2832, 1.1);
+  hand(0, 0.8, hour * 6.2832, 0.6);
+}
+
+export const CLOCK_TOWER_HOUR = 4;         // Day 2: 5, Day 3: 4; one hour less every night
+export const CLOCK_TOWER_FACE = 39;        // height of the dial, in sprite px
+
+/** The second clock tower (Day 2 wish): red brick, two dials. `hour` may be fractional. */
+export function drawClockTower(ctx, bx, by, hour = CLOCK_TOWER_HOUR) {
+  const w = 0.56, h = 48, z = CLOCK_TOWER_FACE;
+  box(ctx, bx, by, w + 0.16, w + 0.16, 4, LIMESTONE);
+  box(ctx, bx, by, w, w, h - 4, RED_BRICK, 4);
+  windows(ctx, bx, by, w, w, 11, 29, 2, 1, 2);
+  poly(ctx, bx, by, [P(-0.08, w / 2, 4), P(0.08, w / 2, 4), P(0.08, w / 2, 11), P(-0.08, w / 2, 11)], "#4a3326");
+  box(ctx, bx, by, w + 0.05, w + 0.05, 2, LIMESTONE, 30);
+  cornice(ctx, bx, by, w, w, h, "#e2dccd");
+  clockDial(ctx, bx, by, "left", w / 2, z, hour);
+  clockDial(ctx, bx, by, "right", w / 2, z, hour);
+  const top = h + 2.5, e = w / 2 + 0.04;                                   // slate spire
+  poly(ctx, bx, by, [P(-e, -e, top), P(e, -e, top), P(0, 0, top + 20)], "#3d5166");
+  poly(ctx, bx, by, [P(-e, e, top), P(e, e, top), P(0, 0, top + 20)], "#4a6078", "rgba(0,0,0,.2)");
+  poly(ctx, bx, by, [P(e, e, top), P(e, -e, top), P(0, 0, top + 20)], "#33455a", "rgba(0,0,0,.2)");
+  const [fx, fy] = P(0, 0, top + 20);
+  ctx.strokeStyle = "#c9a04a"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(bx + fx, by + fy); ctx.lineTo(bx + fx, by + fy - 6); ctx.stroke();
+}
+
 export const CITY_LANDMARK_SPRITES = {
   diner: drawDiner,
   water_tower: drawWaterTower,
@@ -296,6 +343,7 @@ export const CITY_LANDMARK_SPRITES = {
   newsstand: drawNewsstand,
   theater: drawTheater,
   trolley_stop: drawTrolleyStop,
+  clock_tower: drawClockTower,
 };
 
 export const CITY_LANDMARK_NAMES = {
@@ -305,4 +353,5 @@ export const CITY_LANDMARK_NAMES = {
   newsstand: "a newsstand",
   theater: "a theater",
   trolley_stop: "a trolley stop",
+  clock_tower: "a clock tower",
 };

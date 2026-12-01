@@ -14,8 +14,9 @@
 // }
 // Camera spec: { at: "lantern"|"center"|"wish", z?, fit? } (fit = multiple of the whole-island zoom).
 import { iso, ISO_K } from "./geo.js";
-import { buildScene, drawObject } from "./scene.js";
+import { buildScene, drawObject, LANDMARK_SCALE } from "./scene.js";
 import { drawGlow } from "./sprites.js";
+import { CLOCK_TOWER_FACE } from "./city.js";
 import { validateData } from "./data.js";
 import { paintSea, paintMist, drawPill } from "./render.js";
 
@@ -25,7 +26,7 @@ const W = canvas.width, H = canvas.height;
 const CENTER = (() => { const [x, y] = iso(0, 0); return { x, y: y + 10 }; })();
 const POP_TIME = 0.5;
 const SUB_Y = H * 0.63, SUB_SIZE = 46, LABEL_Y = 300, TITLE_Y = H * 0.3;
-const FADE_IN = 1.2, FADE_OUT = 1.6;
+const FADE_IN = 0.2, FADE_OUT = 1.6; // a slow fade from black wastes the hook
 
 const LIGHTS = {            // multiply tints over the island
   dawn: { color: "#ffc9a3", a: 0.42, glow: 0.35 },
@@ -75,7 +76,7 @@ function resolveCam(spec, sceneName) {
   }
   if (spec.at === "landmark") {       // any building, by kind
     const o = sc.view.landmarkList.find(l => l.type === spec.kind);
-    if (o) return { x: o.sx, y: o.sy - 14, z: spec.z ?? 5 };
+    if (o) return { x: o.sx, y: o.sy - (spec.lift ?? 14), z: spec.z ?? 5 };
   }
   if (spec.at === "symbol") {
     const [sx, sy] = iso(SYMBOL_CELL[0], SYMBOL_CELL[1]);
@@ -248,6 +249,9 @@ function drawRuneGlow(sc, cam, shot, t) {
   ctx.restore();
 }
 
+/** shot.lampsOut: every lamp is dark during the middle of the shot. */
+const lampsAreOut = (shot, t) => Boolean(shot.lampsOut) && t > shot.start + shot.dur * 0.2 && t < shot.end - 0.3;
+
 /** A dying lamp: mostly on, with quick stutters. */
 function flickerAt(t) {
   const s = Math.sin(t * 23) + Math.sin(t * 37.3) + Math.sin(t * 7.1);
@@ -302,6 +306,12 @@ function mistData(sc, shot, t) {
   return { ...sc.data, mist_radius: sc.data.mist_radius - shot.creep * k };
 }
 
+/** shot.clock = [from, to] hours on the second clock tower: it turns, then holds (to < from runs backwards). */
+function clockHour(shot, t) {
+  const [from, to] = shot.clock;
+  return lerp(from, to, easeInOut(clamp01((t - shot.start - shot.dur * 0.08) / (shot.dur * 0.74))));
+}
+
 function drawIsland(sc, cam, t, shot) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   paintSea(ctx, W, H, sc.data.theme);
@@ -309,8 +319,10 @@ function drawIsland(sc, cam, t, shot) {
   ctx.drawImage(sc.view.terrain, -sc.view.halfW, -sc.view.halfH, sc.view.halfW * 2, sc.view.halfH * 2);
   if (shot.foundation) drawFoundationBase(sc, shot, t);
   if (shot.crumbs) drawCrumbs(sc, shot, t);
-  for (const o of sc.view.objects) {
-    if (!inView(cam, o)) continue;
+  for (const obj of sc.view.objects) {
+    if (!inView(cam, obj)) continue;
+    const o = shot.clock && obj.type === "clock_tower" ? { ...obj, hour: clockHour(shot, t) }
+      : obj.kind === "lantern" && lampsAreOut(shot, t) ? { ...obj, lit: false } : obj;
     const key = revealKey(o), at = key && sc.hidden.has(key) ? reveal.get(key) : undefined;
     if (key && sc.hidden.has(key) && (at === undefined || t < at)) continue;
     if (at !== undefined) drawRising(o, clamp01((t - at) / POP_TIME));
@@ -426,6 +438,89 @@ function drawVote(shot, t) {
   ctx.restore();
 }
 
+/**
+ * Seal ring: five seals, each "?" until the page reaches its follower count (tools/seals.py).
+ * shot.seals = the card; shot.sealReveal = number of the seal identified during this shot;
+ * shot.sealPulse = the seals glow one after another and the bar counts to the last seal (the goal);
+ * shot.sealDelay = share of the shot (0-1) before the ring appears (the counter waits for the next shot).
+ */
+function drawSeals(shot, t) {
+  const card = shot.seals;
+  if (!card) return;
+  const n = card.seals.length, gap = 220, top = H * 0.29;
+  const flip = shot.sealReveal ? clamp01((t - shot.start - shot.dur * 0.3) / 0.6) : 1;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const since = t - shot.start - shot.dur * (shot.sealDelay || 0);
+  if (since <= 0) { ctx.restore(); return; }
+  ctx.globalAlpha = Math.min(fade(shot, t, 0.4, 0.3), clamp01(since / 0.5));
+  const pop = shot.sealDelay ? 0.85 + 0.15 * easeOutBack(clamp01(since / 0.6)) : 1;
+  ctx.translate(W / 2, top + 135); ctx.scale(pop, pop); ctx.translate(-W / 2, -(top + 135));
+  ctx.fillStyle = "rgba(10,16,34,.72)";
+  ctx.beginPath(); ctx.roundRect(60, top - 190, W - 120, 650, 40); ctx.fill();
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#bfeaff"; ctx.font = `900 46px "Nunito", system-ui, sans-serif`;
+  const openNow = flip > 0.5 ? card.open : card.open - 1;
+  ctx.fillText(`${openNow} OF ${n} SEALS OPEN`, W / 2, top - 130);
+  card.seals.forEach((seal, i) => {
+    const fresh = shot.sealReveal === i + 1, open = seal && (!fresh || flip > 0.5);
+    const x = W / 2 + (i < 3 ? i - 1 : i - 3.5) * gap, y = top + (i < 3 ? 0 : 186);
+    ctx.save();
+    ctx.translate(x, y);
+    if (fresh) ctx.scale(Math.max(0.02, Math.abs(1 - 2 * flip)), 1); // turns over like a coin
+    const beat = shot.sealPulse ? Math.max(0, 1 - Math.abs((t - shot.start) / shot.dur * (n + 1.5) - 1 - i)) : 0;
+    drawSeal(open ? seal : null, fresh, beat);
+    ctx.restore();
+  });
+  drawSealFooter(shot, card, flip, t, top + 340);
+  ctx.restore();
+}
+
+/** shot.flash: the mark flares cold blue-white over the whole picture, then drops to near black and recovers. */
+function drawFlash(shot, t) {
+  if (!shot.flash) return;
+  const s = t - shot.start - 0.25;
+  const white = s < 0 ? 0 : s < 0.12 ? s / 0.12 : clamp01(1 - (s - 0.12) / 0.45);
+  const dark = s < 0.12 ? 0 : 0.55 * clamp01(1 - (s - 0.5) / 1.6) * clamp01((s - 0.12) / 0.3);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = `rgba(4,8,20,${dark})`; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(214,244,255,${white * 0.95})`; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+function drawSeal(seal, fresh, beat = 0) {
+  ctx.lineWidth = 5; ctx.strokeStyle = seal || beat > 0.3 ? "#58d0ff" : "#56627c"; ctx.fillStyle = seal ? "#0d3a58" : "#1b2236";
+  if (beat) { ctx.scale(1 + 0.1 * beat, 1 + 0.1 * beat); ctx.shadowColor = "#37c2ff"; ctx.shadowBlur = 60 * beat; }
+  if (seal) { ctx.shadowColor = "#37c2ff"; ctx.shadowBlur = fresh ? 60 : 24; }
+  ctx.beginPath(); ctx.arc(0, 0, 78, 0, 6.283); ctx.fill(); ctx.stroke();
+  ctx.shadowBlur = 0;
+  if (!seal) {
+    ctx.fillStyle = beat > 0.3 ? "#e8fbff" : "#7c89a6"; ctx.font = `900 76px "Nunito", system-ui, sans-serif`;
+    ctx.fillText("?", 0, 5);
+    return;
+  }
+  ctx.scale(4, 4); ctx.translate(-12, -12);
+  ctx.strokeStyle = "#e8fbff"; ctx.lineWidth = 1.7; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.stroke(new Path2D(seal.icon));
+}
+
+function drawSealFooter(shot, card, flip, t, y) {
+  const named = shot.sealReveal && flip >= 1 ? card.seals[shot.sealReveal - 1] : null;
+  ctx.fillStyle = "#ffffff";
+  if (named) {
+    ctx.font = `900 76px "Nunito", system-ui, sans-serif`;
+    ctx.fillText(named.name, W / 2, y + 28);
+  } else if (card.next && !shot.sealReveal && !shot.sealDelay) {
+    const target = shot.sealPulse ? card.goal : card.next;
+    const w = W - 280, done = Math.min(1, card.count / target) * clamp01((t - shot.start) / 1.1);
+    ctx.fillStyle = "#1b2236"; ctx.beginPath(); ctx.roundRect(140, y - 18, w, 30, 15); ctx.fill();
+    ctx.fillStyle = "#58d0ff"; ctx.beginPath(); ctx.roundRect(140, y - 18, Math.max(30, w * done), 30, 15); ctx.fill();
+    ctx.fillStyle = "#ffffff"; ctx.font = `900 48px "Nunito", system-ui, sans-serif`;
+    ctx.fillText(`${card.count} of ${target} ${card.word}`, W / 2, y + 62);
+  }
+}
+
 function lightAt(shot, t) {
   const [a, b] = shot.light || ["day", "day"];
   return { a: LIGHTS[a] || LIGHTS.day, b: LIGHTS[b] || LIGHTS.day, k: easeInOut(clamp01((t - shot.start) / shot.dur)) };
@@ -443,7 +538,7 @@ function drawLight(sc, cam, shot, t) {
     ctx.fillRect(0, 0, W, H);
   }
   ctx.restore();
-  const glow = lerp(a.glow, b.glow, k);
+  const glow = lampsAreOut(shot, t) ? 0 : lerp(a.glow, b.glow, k);
   if (glow <= 0) return;
   ctx.save(); // lit lanterns shine through the dark
   ctx.globalCompositeOperation = "lighter";
@@ -456,6 +551,10 @@ function drawLight(sc, cam, shot, t) {
       ctx.globalAlpha = glow;
     }
     if (o.kind === "landmark" && o.type === "bonfire" && inView(cam, o)) drawGlow(ctx, o.sx, o.sy, 70);
+    const built = reveal.get(revealKey(o));
+    if (o.type === "clock_tower" && inView(cam, o) && (built === undefined || t >= built)) {
+      for (const dx of [-6, 6]) drawGlow(ctx, o.sx + dx * LANDMARK_SCALE, o.sy + (3 - CLOCK_TOWER_FACE) * LANDMARK_SCALE, 26); // lit dials
+    }
     if (o.kind === "cityhall" && inView(cam, o)) drawGlow(ctx, o.sx - 1.6, o.sy - 45, 22); // lit clock face
   }
   ctx.restore();
@@ -528,12 +627,14 @@ function render(t) {
   drawIsland(sc, cam, t, shot);
   drawLight(sc, cam, shot, t);
   drawHint(shot, t);
+  drawFlash(shot, t);
   drawRuneGlow(sc, cam, shot, t);
   drawEyes(sc, cam, shot, t);
   drawTags(sc, cam, shot, t);
   drawHeadline(shot, t);
   drawCard(shot, t);
   drawVote(shot, t);
+  drawSeals(shot, t);
   drawFollow(shot, t);
   drawLabel(shot, t);
   drawTitleCard(shot, t);

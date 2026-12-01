@@ -6,7 +6,7 @@ import { LANDMARK_SPRITES, drawWishSign } from "./landmarks.js";
 import { CITY_HOUSES, drawStreetlamp, STREETLAMP_GLOW_LIFT, drawOak, drawRock, drawCityHall, drawFlagpole,
   drawFountain, drawFerry } from "./city.js";
 
-const LANDMARK_SCALE = 2; // wish buildings fill their whole 3x3 lot
+export const LANDMARK_SCALE = 2; // wish buildings fill their whole 3x3 lot
 
 const GRASS = ["#8fbd70", "#97c277", "#a0c87f", "#a9cd86"];
 const WILD = ["#7aa564", "#80aa68", "#86af6d"];
@@ -147,7 +147,7 @@ export function drawObject(ctx, o, bx, by) {
       ctx.save();
       ctx.translate(bx, by);
       ctx.scale(LANDMARK_SCALE, LANDMARK_SCALE);
-      LANDMARK_SPRITES[o.type](ctx, 0, 0);
+      LANDMARK_SPRITES[o.type](ctx, 0, 0, o.hour); // hour: clock towers only
       ctx.restore();
       return undefined;
     default: return undefined;
