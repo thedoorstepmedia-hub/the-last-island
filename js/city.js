@@ -313,7 +313,7 @@ function clockDial(ctx, bx, by, side, half, z, hour) {
   hand(0, 0.8, hour * 6.2832, 0.6);
 }
 
-export const CLOCK_TOWER_HOUR = 4;         // Day 2: 5, Day 3: 4; one hour less every night
+export const CLOCK_TOWER_HOUR = 3;         // Day 2: 5, Day 3: 4, Day 4: 3; one hour less every night
 export const CLOCK_TOWER_FACE = 39;        // height of the dial, in sprite px
 
 /** The second clock tower (Day 2 wish): red brick, two dials. `hour` may be fractional. */
